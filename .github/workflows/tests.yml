@@ -1,0 +1,54 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows (${{ matrix.shell }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pester und PSScriptAnalyzer installieren
+        run: |
+          if ($PSVersionTable.PSEdition -eq 'Desktop') {
+            Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
+          }
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck -Scope CurrentUser
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+
+      - name: Statische Prüfung (nur Fehler)
+        run: |
+          $result = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error
+          $result | Format-Table -AutoSize | Out-String | Write-Host
+          if ($result) { exit 1 }
+
+      - name: Tests
+        run: |
+          Import-Module Pester -MinimumVersion 5.5.0
+          $config = New-PesterConfiguration
+          $config.Run.Path = './tests'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config
+
+      - name: Skripte laden sich fehlerfrei
+        run: |
+          foreach ($f in Get-ChildItem -Recurse -Include *.ps1, *.psm1) {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Host "$($f.Name): $($_.Message)" }; exit 1 }
+          }
+          Import-Module ./src/ImperialismKit.psm1 -Force
+          Get-Command -Module ImperialismKit | Measure-Object | ForEach-Object { "Befehle: $($_.Count)" }

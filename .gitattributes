@@ -1,0 +1,5 @@
+# Batch-Dateien brauchen Windows-Zeilenenden und werden nie umgewandelt
+*.cmd -text
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.md text eol=lf
